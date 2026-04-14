@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Velirra | 3D Immersive Shop</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;500;600&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        body {
+            /* We need a tall body to allow scrolling. The actual content is fixed. */
+            height: 850vh;
+            background-color: var(--color-bg);
+            overflow-x: hidden;
+        }
+
+        /* Hide the regular scrollbar to make it seamless */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--color-bg);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--color-gold);
+            border-radius: 4px;
+        }
+
+        .scene {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            perspective: 800px;
+            /* overflow:hidden removed — it clips pointer-event hitboxes in 2D before 3D transforms */
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .tunnel {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+            /* smooth movement handled by JS requestAnimationFrame now, transition removed to avoid conflict */
+            pointer-events: none;
+            will-change: transform;
+        }
+
+        .shelf-item {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 320px;
+            transform-style: preserve-3d;
+            background: rgba(20, 20, 20, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(201, 169, 98, 0.5);
+            /* increased border visibility softly */
+            box-shadow: 0 0 20px rgba(201, 169, 98, 0.25);
+            /* default glow */
+            border-radius: 8px;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.3s, box-shadow 0.3s, border-color 0.3s;
+            pointer-events: auto !important;
+            cursor: pointer;
+            /* Layout variables from inline styling */
+            margin-left: var(--x);
+            margin-top: var(--y);
+            transform: translate(-50%, 0) translateZ(var(--z)) rotateY(var(--rot));
+        }
+
+        @media (max-width: 768px) {
+            body {
+                height: 1400vh !important;
+                /* Huge scroll buffer to ensure all 9 spaced cards are reached */
+            }
+
+            .shelf-item {
+                width: 270px;
+                padding: 0.8rem;
+                /* Stack perfectly behind each other in the exact center */
+                margin-left: 0;
+                margin-top: -150px;
+                /* Remove all rotation so they face entirely forward inline */
+                transform: translate(-50%, 0) translateZ(var(--z)) rotateY(0deg);
+            }
+
+            .shelf-item img {
+                height: 220px !important;
+                margin-bottom: 0.8rem !important;
+            }
+
+            .section-label {
+                display: none !important;
+                /* Hide labels since elements are clumped */
+            }
+
+            .shop-entrance h1 {
+                font-size: 3.5rem !important;
+            }
+
+            .shop-entrance p {
+                font-size: 0.9rem !important;
+            }
+        }
+
+        .shelf-item:hover {
+            box-shadow: 0 0 45px rgba(201, 169, 98, 0.6);
+            border-color: rgba(201, 169, 98, 1);
+            transition: opacity 0.3s, box-shadow 0.3s, border-color 0.3s;
+        }
+
+        .shelf-item img {
+            width: 100%;
+            height: 300px;
+            object-fit: cover;
+            border-radius: 4px;
+            margin-bottom: 1rem;
+        }
+
+        .shelf-item .category {
+            font-size: 0.7rem;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+            color: var(--color-text-muted);
+            margin-bottom: 0.5rem;
+        }
+
+        .shelf-item h3 {
+            font-family: var(--font-serif);
+            font-size: 1.5rem;
+            color: var(--color-text);
+            margin-bottom: 0.5rem;
+        }
+
+        .price-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 1.5rem;
+        }
+
+        .old-price {
+            font-size: 1rem;
+            color: rgba(255, 255, 255, 0.4);
+            text-decoration: line-through;
+            font-family: var(--font-sans);
+        }
+
+        .shelf-item .price {
+            font-size: 1.4rem;
+            color: var(--color-gold);
+            font-family: var(--font-serif);
+            font-weight: 700;
+        }
+
+        .sale-badge {
+            position: absolute;
+            top: 25px;
+            right: 25px;
+            background-color: var(--color-gold);
+            color: var(--color-bg);
+            padding: 4px 10px;
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 2px;
+            border-radius: 4px;
+            z-index: 5;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+        }
+
+        .buy-btn {
+            background: transparent;
+            border: 1px solid var(--color-gold);
+            color: var(--color-gold);
+            padding: 0.5rem 1.5rem;
+            font-family: var(--font-sans);
+            text-transform: uppercase;
+            letter-spacing: 0.1rem;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.3s;
+            width: 100%;
+            position: relative;
+            z-index: 50;
+            pointer-events: auto !important;
+        }
+
+        .buy-btn:hover {
+            background: var(--color-gold);
+            color: var(--color-bg);
+        }
+
+        /* 3D Environment Decorations */
+        .floor {
+            position: absolute;
+            bottom: -500px;
+            left: -2000px;
+            width: 4000px;
+            height: 4000px;
+            background: linear-gradient(0deg, rgba(201, 169, 98, 0.05) 0%, rgba(10, 10, 10, 0) 100%);
+            transform: rotateX(90deg) translateZ(-500px);
+            pointer-events: none;
+            /* adding some grid lines to enhance 3D feel */
+            background-image:
+                linear-gradient(rgba(201, 169, 98, 0.2) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(201, 169, 98, 0.2) 1px, transparent 1px);
+            background-size: 100px 100px;
+        }
+
+        .shop-entrance {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) translateZ(0px);
+            text-align: center;
+            width: 100%;
+            pointer-events: none !important;
+            will-change: opacity;
+        }
+
+        .shop-entrance h1,
+        .shop-entrance p {
+            pointer-events: none !important;
+        }
+
+        .shop-entrance h1 {
+            font-family: var(--font-serif);
+            font-size: 5rem;
+            color: var(--color-gold);
+            letter-spacing: 0.5rem;
+            text-shadow: 0 0 20px rgba(201, 169, 98, 0.5);
+        }
+
+        .shop-entrance p {
+            font-size: 1rem;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+            color: var(--color-text-muted);
+            margin-top: 1rem;
+        }
+
+        .scroll-to-enter {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            text-align: center;
+            color: var(--color-gold);
+            font-family: var(--font-sans);
+            font-size: 0.8rem;
+            letter-spacing: 0.2rem;
+            text-transform: uppercase;
+            animation: pulse 2s infinite;
+            pointer-events: none;
+        }
+
+        .section-label {
+            position: absolute;
+            font-family: var(--font-serif);
+            font-size: 3rem;
+            color: rgba(255, 255, 255, 0.1);
+            letter-spacing: 1rem;
+            transform-origin: center;
+            pointer-events: none;
+            text-transform: uppercase;
+        }
+
+        /* Adjust z-index of nav to be above the 3D scene */
+        nav {
+            z-index: 100;
+            background: rgba(10, 10, 10, 0.5);
+            backdrop-filter: blur(10px);
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Custom Cursor -->
+    <div class="cursor"></div>
+
+    <!-- Navigation -->
+    <nav>
+        <a href="index.html" class="logo">VELIRRA</a>
+        <ul class="nav-links">
+            <li><a href="shop3d.html" style="color: var(--color-gold);">3D Shop</a></li>
+            <li><a href="collections.html">Collections</a></li>
+            <li><a href="index.html#story">Our Story</a></li>
+            <li><a href="index.html#contact">Contact</a></li>
+        </ul>
+        <div class="nav-extra">
+            <div class="cart-trigger">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                    <path d="M3 6h18" />
+                    <path d="M16 10a4 4 0 0 1-8 0" />
+                </svg>
+                <span class="cart-count">0</span>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Cart Sidebar -->
+    <div class="cart-sidebar">
+        <div class="cart-header">
+            <h3>Your Selection</h3>
+            <button class="cart-close">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+        <div class="cart-items">
+            <div class="empty-cart-msg">Your collection is empty.</div>
+        </div>
+        <div class="cart-footer">
+            <div class="cart-total">
+                <span>Total</span>
+                <span class="total-amount">₨ 0</span>
+            </div>
+            <button class="checkout-btn">Proceed to Checkout</button>
+        </div>
+    </div>
+    <div class="cart-overlay"></div>
+
+    <div class="scroll-to-enter">
+        Scroll down to enter<br>
+        ↓
+    </div>
+
+    <!-- Add to Cart Notification -->
+    <div id="cart-notification"
+        style="position: fixed; top: 120px; right: -350px; background: var(--color-gold); color: var(--color-bg); padding: 12px 25px; font-weight: 600; border-radius: 4px; z-index: 9999; transition: right 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); text-transform: uppercase; font-size: 0.8rem; letter-spacing: 2px; box-shadow: 0 5px 15px rgba(201,169,98,0.4);">
+        Item Added to Cart!
+    </div>
+
+    <!-- 3D Scene -->
+    <div class="scene">
+        <div class="tunnel" id="tunnel">
+            <div class="floor"></div>
+
+            <div class="shop-entrance">
+                <h1>VELIRRA</h1>
+                <p>Immersive Boutique</p>
+            </div>
+
+            <!-- Labels for the sides -->
+            <div class="section-label"
+                style="top: 50%; left: -40vw; transform: translate(-50%, -50%) translateZ(-1000px) rotateY(90deg);">
+                GENTS SECTION</div>
+            <div class="section-label"
+                style="top: 50%; right: -40vw; transform: translate(50%, -50%) translateZ(-1000px) rotateY(-90deg);">
+                LADIES SECTION</div>
+
+            <!-- MALE SECTION (LEFT SIDE) -->
+            <div class="shelf-item" style="--x: -50vw; --y: -150px; --z: -800px; --rot: 20deg;" data-z="-800">
+                <div class="sale-badge">Sale</div>
+                <img src="7onebk.png" alt="Velirra 7one">
+                <span class="category">For Him</span>
+                <h3>Velirra 7one</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,500</span>
+                    <span class="price">₨ 2,770</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="g1">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: -55vw; --y: -100px; --z: -1600px; --rot: 25deg;" data-z="-1600">
+                <div class="sale-badge">Sale</div>
+                <img src="primebk.png" alt="Velirra Prime">
+                <span class="category">For Him</span>
+                <h3>Velirra Prime</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,300</span>
+                    <span class="price">₨ 2,550</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="g2">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: -50vw; --y: -180px; --z: -2400px; --rot: 15deg;" data-z="-2400">
+                <div class="sale-badge">Sale</div>
+                <img src="intensebk.png" alt="Velirra Intense">
+                <span class="category">For Him</span>
+                <h3>Velirra Intense</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,600</span>
+                    <span class="price">₨ 2,700</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="g3">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: -55vw; --y: -120px; --z: -3200px; --rot: 20deg;" data-z="-3200">
+                <div class="sale-badge">Sale</div>
+                <img src="legacybk.png" alt="Velirra Legacy">
+                <span class="category">For Him</span>
+                <h3>Velirra Legacy</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 4,000</span>
+                    <span class="price">₨ 2,950</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="g4">Add to Cart</button>
+            </div>
+
+            <!-- FEMALE SECTION (RIGHT SIDE) -->
+            <div class="shelf-item" style="--x: 50vw; --y: -120px; --z: -1000px; --rot: -20deg;" data-z="-1000">
+                <div class="sale-badge">Sale</div>
+                <img src="bloombk.png" alt="Velirra Bloom">
+                <span class="category">For Her</span>
+                <h3>Velirra Bloom</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,100</span>
+                    <span class="price">₨ 2,350</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="l1">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: 55vw; --y: -170px; --z: -1800px; --rot: -25deg;" data-z="-1800">
+                <div class="sale-badge">Sale</div>
+                <img src="oceanbk.png" alt="Velirra Ocean">
+                <span class="category">For Her</span>
+                <h3>Velirra Ocean</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,250</span>
+                    <span class="price">₨ 2,440</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="l2">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: 50vw; --y: -140px; --z: -2600px; --rot: -15deg;" data-z="-2600">
+                <div class="sale-badge">Sale</div>
+                <img src="classicbk.png" alt="Velirra Classic">
+                <span class="category">For Her</span>
+                <h3>Velirra Classic</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 3,500</span>
+                    <span class="price">₨ 2,650</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="l3">Add to Cart</button>
+            </div>
+
+            <div class="shelf-item" style="--x: 55vw; --y: -160px; --z: -3400px; --rot: -20deg;" data-z="-3400">
+                <div class="sale-badge">Sale</div>
+                <img src="aquabk.png" alt="Velirra Aqua">
+                <span class="category">For Her</span>
+                <h3>Velirra Aqua</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 4,200</span>
+                    <span class="price">₨ 3,100</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="l4">Add to Cart</button>
+            </div>
+
+            <!-- END CAP DISPLAY -->
+            <div class="shelf-item" style="--x: 0vw; --y: -150px; --z: -4200px; --rot: 0deg;" data-z="-4200">
+                <div class="sale-badge" style="background: white; color: black;">Flash Sale</div>
+                <img src="legendarybk.png" alt="Velirra Legendary">
+                <span class="category">Exclusive</span>
+                <h3>Velirra Legendary</h3>
+                <div class="price-container">
+                    <span class="old-price">₨ 7,500</span>
+                    <span class="price" style="color: white;">₨ 5,000</span>
+                </div>
+                <button class="buy-btn add-to-cart" data-id="e1" style="border-color: white; color: white;">Add to
+                    Cart</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Inline script to handle the 3D scroll -->
+    <script>
+        const tunnel = document.getElementById('tunnel');
+        const items = document.querySelectorAll('.shelf-item');
+        const scrollMessage = document.querySelector('.scroll-to-enter');
+
+        // Magic number for scaling scroll to Z distance
+        const scrollSpeed = 1.5;
+
+        let targetY = 0;
+        let currentY = 0;
+
+        window.addEventListener('scroll', () => {
+            targetY = window.scrollY;
+        });
+
+        function animate() {
+            const isMobile = window.innerWidth <= 768;
+
+            // Calculate exact position of final card to stop camera before hitting it
+            const lastDataZ = parseFloat(items[items.length - 1].getAttribute('data-z'));
+            const lastZ = isMobile ? (-800 - ((items.length - 1) * 700)) : lastDataZ;
+
+            // Stop camera identically 150px away from the final card
+            const maxZ = Math.abs(lastZ) - 150;
+            const maxTargetY = maxZ / scrollSpeed;
+            const constrainedTargetY = Math.min(targetY, maxTargetY);
+
+            // Lerp (Linear Interpolation) for buttery smooth animation
+            currentY += (constrainedTargetY - currentY) * 0.15;
+
+            if (constrainedTargetY > 100) {
+                scrollMessage.style.transition = "opacity 0.3s";
+                scrollMessage.style.opacity = '0';
+            } else {
+                scrollMessage.style.opacity = '1';
+            }
+
+            // Visual camera position (lerped = smooth)
+            const currentZ = currentY * scrollSpeed;
+            tunnel.style.transform = `translateZ(${currentZ}px)`;
+
+            // Actual scroll position (no lag) — used for pointer events so cards feel responsive
+            const targetZ = constrainedTargetY * scrollSpeed;
+
+            // Fade out the entrance text early to prevent text-shadow lag when it gets too close
+            const entrance = document.querySelector('.shop-entrance');
+            if (entrance) {
+                // Fade out between currentZ=100 and currentZ=600  (800 is the perspective clip plane)
+                const entranceOpacity = 1 - Math.max(0, (currentZ - 100) / 400);
+                entrance.style.opacity = Math.max(0, Math.min(1, entranceOpacity));
+
+                // Toggle display to completely stop rendering the element once invisible
+                entrance.style.display = entranceOpacity <= 0 ? 'none' : 'block';
+            }
+
+            // Handle fading in/out items based on their distance from camera
+            items.forEach((item, index) => {
+                let itemZ = parseFloat(item.getAttribute('data-z'));
+
+                // On mobile, perfectly space out the "stacked" cards along the Z-axis 
+                // so the camera clearly catches each one sequentially without crowding.
+                if (isMobile) {
+                    itemZ = -800 - (index * 700);
+                    item.style.setProperty('--z', `${itemZ}px`);
+                } else {
+                    item.style.setProperty('--z', `${itemZ}px`);
+                }
+
+                // Visual distance (lerped) — used for opacity fade
+                const distanceVisual = itemZ + currentZ;
+
+                // Only control opacity — pointer-events always auto via CSS
+                if (distanceVisual > 300 || distanceVisual < -3500) {
+                    item.style.opacity = '0';
+                } else {
+                    const opacity = 1 - Math.abs(distanceVisual / 3500);
+                    item.style.opacity = Math.max(0, Math.min(1, opacity));
+                }
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // Initial call
+        animate();
+    </script>
+
+    <!-- Base Scripts for Cart / Cursor -->
+    <script src="script.js"></script>
+
+    <!-- Custom Cart Integration for 3D Shop -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const cartTrigger = document.querySelector('.cart-trigger');
+            const cartClose = document.querySelector('.cart-close');
+            const cartSidebar = document.querySelector('.cart-sidebar');
+            const cartOverlay = document.querySelector('.cart-overlay');
+            const cartItemsContainer = document.querySelector('.cart-items');
+            const cartCount = document.querySelector('.cart-count');
+            const totalAmount = document.querySelector('.total-amount');
+            const notification = document.getElementById('cart-notification');
+
+            let cart = [];
+
+            function updateCartUI() {
+                // update count
+                if (cartCount) cartCount.textContent = cart.length;
+
+                // clear items
+                if (cartItemsContainer) cartItemsContainer.innerHTML = '';
+
+                let total = 0;
+
+                if (cart.length === 0) {
+                    if (cartItemsContainer) cartItemsContainer.innerHTML = '<div class="empty-cart-msg">Your collection is empty.</div>';
+                } else {
+                    cart.forEach((item, index) => {
+                        total += item.price;
+                        const itemHTML = `
+                            <div class="cart-item">
+                                <img src="${item.img}" class="cart-item-img" alt="${item.title}">
+                                <div class="cart-item-info">
+                                    <div class="cart-item-title">${item.title}</div>
+                                    <div class="cart-item-price">₨ ${item.price.toLocaleString()}</div>
+                                    <button class="cart-item-remove" data-index="${index}">Remove</button>
+                                </div>
+                            </div>
+                        `;
+                        if (cartItemsContainer) cartItemsContainer.insertAdjacentHTML('beforeend', itemHTML);
+                    });
+                }
+
+                if (totalAmount) totalAmount.textContent = `₨ ${total.toLocaleString()}`;
+
+                // Add remove listeners
+                document.querySelectorAll('.cart-item-remove').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const index = parseInt(e.target.getAttribute('data-index'));
+                        cart.splice(index, 1);
+                        updateCartUI();
+                    });
+                });
+            }
+
+            function showNotification() {
+                if (notification) {
+                    notification.style.right = '20px';
+                    setTimeout(() => {
+                        notification.style.right = '-350px';
+                    }, 2500);
+                }
+            }
+
+            // Add to cart click
+            document.querySelectorAll('.add-to-cart').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault(); // prevent any default scrolling or navigation
+                    e.stopPropagation();
+
+                    const itemEl = e.target.closest('.shelf-item');
+                    if (itemEl) {
+                        const title = itemEl.querySelector('h3').textContent;
+                        const priceStr = itemEl.querySelector('.price').textContent;
+                        const price = parseInt(priceStr.replace(/[^0-9]/g, ''));
+                        const img = itemEl.querySelector('img').getAttribute('src');
+
+                        cart.push({ title, price, img });
+                        updateCartUI();
+                        showNotification();
+                    }
+                });
+            });
+
+            // Sidebar toggles
+            if (cartTrigger) {
+                cartTrigger.addEventListener('click', () => {
+                    if (cartSidebar) cartSidebar.classList.add('active');
+                    if (cartOverlay) cartOverlay.classList.add('active');
+                });
+            }
+
+            if (cartClose) {
+                cartClose.addEventListener('click', () => {
+                    if (cartSidebar) cartSidebar.classList.remove('active');
+                    if (cartOverlay) cartOverlay.classList.remove('active');
+                });
+            }
+
+            if (cartOverlay) {
+                cartOverlay.addEventListener('click', () => {
+                    if (cartSidebar) cartSidebar.classList.remove('active');
+                    if (cartOverlay) cartOverlay.classList.remove('active');
+                });
+            }
+        });
+    </script>
+</body>
+
+</html>
